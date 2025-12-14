@@ -1,0 +1,352 @@
+<!DOCTYPE html>  <html lang="en">  
+<head>  
+    
+<meta charset="UTF-8" />  
+<title>Vibrating String Simulation</title>  
+<style>  
+  html, body {  
+    height: 100%;  
+    margin: 0; padding: 0;  
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;  
+    background: linear-gradient(135deg, #0a1e4a 0%, #142850 100%);  
+    color: #f5f1e3;
+overflow: hidden;
+}
+#cw {
+display: block;
+width: 100%;
+height: 100vh;
+background: transparent;
+}
+#controls {
+position: fixed;
+top: 12px;
+left: 12px;
+width: 360px;
+background-color: #f5f1e3cc;
+border-radius: 10px;
+padding: 16px 20px;
+box-shadow: 0 6px 20px #0a1e4aaa inset, 0 2px 6px #0005;
+color: #1b264f;
+font-size: 13px;
+user-select: none;
+display: flex;
+flex-wrap: wrap;
+gap: 12px;
+box-sizing: border-box;
+}
+
+.subtitle {
+font-weight: 700;
+font-size: 16px;
+color: #1b264f;
+margin-bottom: 14px;
+text-align: center;
+letter-spacing: 0.04em;
+width: 100%;
+}
+.control-group {
+flex: 1 1 160px;
+min-width: 160px;
+}
+
+label {
+display: block;
+margin-top: 6px;
+color: #1b264f;
+font-weight: 600;
+}
+
+input[type=range] {
+width: 130px;
+margin-left: 8px;
+vertical-align: middle;
+accent-color: #27496d;
+cursor: pointer;
+}
+
+.value {
+display: inline-block;
+min-width: 40px;
+margin-left: 6px;
+font-weight: 700;
+color: #27496d;
+user-select:none;
+}
+
+.desc {
+font-size: 11px;
+margin-top: 2px;
+margin-left: 6px;
+color: #486581;
+font-style: italic;
+}
+
+select {
+margin-top: 6px;
+width: 100%;
+background-color: #27496d;
+border: none;
+border-radius: 6px;
+color: #f5f1e3;
+font-size: 13px;
+padding: 5px 12px;
+cursor: pointer;
+}
+
+select:hover {
+background-color: #1b3866;
+}
+
+button {
+margin-top: 18px;
+width: 48%;
+padding: 8px 0;
+border: none;
+border-radius: 8px;
+background-color: white;
+color: #27496d;
+font-weight: 700;
+font-size: 14px;
+cursor: pointer;
+user-select: none;
+transition: background-color 0.2s ease, color 0.2s ease;
+}
+
+button:hover {
+background-color: #27496d;
+color: #f5f1e3;
+}
+
+button:active {
+background-color: rgb(3, 3, 39);
+}
+
+#amplitude {
+margin-top: 18px;
+width: 100%;
+text-align: center;
+font-weight: 700;
+font-size: 14px;
+color: #27496d;
+}
+
+</style>  
+</head>  
+<body>  <canvas id="cw"></canvas>
+
+<div id="controls">  
+  <div class="subtitle">Vibrating String Controls</div>    <div class="control-group">  
+    <label>Wave Speed  
+      <input type="range" id="cSlider" min="0.003" max="0.015" step="0.0005" value="0.01" />  
+      <span class="value" id="cVal">0.0100</span>  
+    </label>  
+    <div class="desc">How fast waves travel (higher = faster)</div>  <label>Damping  
+  <input type="range" id="gamSlider" min="0" max="400" step="5" value="150" />  
+  <span class="value" id="gamVal">150</span>  
+</label>  
+<div class="desc">Higher damping means vibrations fade quicker</div>
+
+  </div>    <div class="control-group">  
+    <label>Stiffness  
+      <input type="range" id="lSlider" min="0" max="0.005" step="0.0001" value="0.002" />  
+      <span class="value" id="lVal">0.0020</span>  
+    </label>  
+    <div class="desc">Metallic tones; keep ≤ 0.005 for stability</div>  <label>Wave Shape  
+  <select id="pluckMode">  
+    <option value="center">Center Pluck</option>  
+    <option value="sinwave">Sine Wave</option>  
+    <option value="fundamental">Fundamental Mode</option>  
+    <option value="secondH">2nd Harmonic</option>  
+    <option value="thirdH">3rd Harmonic</option>  
+  </select>  
+</label>
+
+  </div>  <button id="pauseBtn">Pause</button>
+<button id="resetBtn">Reset</button>
+
+  <div id="amplitude">Amplitude: 0.0000</div>  
+</div>  <script src="index.js"></script> <script>let mouseX = 0;  
+let mouseY = 0;  
+let isDragging = false;  
+let MODE = "DRAG_CENTER";  
+let paused = false;  function clamp(val, a, b) { return Math.max(a, Math.min(b, val)); }
+
+function update(i, y_t0, y_t1, c, gam, l, dx, dt) {
+let denom = (1 / (c * dt) ** 2 + gam / (2 * dt));
+if (denom < 1e-10) return y_t1[i];
+return (
+(1 / dx ** 2 * (y_t1[i + 1] - 2 * y_t1[i] + y_t1[i - 1]) -
+1 / (c * dt) ** 2 * (y_t0[i] - 2 * y_t1[i]) +
+gam / (2 * dt) * y_t0[i] -
+(l / dx ** 2) ** 2 * (y_t1[i - 2] - 4 * y_t1[i - 1] + 6 * y_t1[i] - 4 * y_t1[i + 1] + y_t1[i + 2])
+) / denom
+);
+}
+
+class StringWave {
+constructor(N) {
+this.N = N;
+this.x = Array.from({ length: N }, (_, i) => i / (N - 1));
+this.y_t0 = this.x.map(() => 0);
+this.y_t1 = [...this.y_t0];
+this.y_t2 = [...this.y_t0];
+this.dx = this.x[1] - this.x[0];
+this.dt = 0.14;
+this.c = 0.01;
+this.gam = 150;
+this.l = 0.002;
+}
+move(draw) {
+this.y_t2[0] = this.y_t1[0];
+this.y_t2[1] = this.y_t1[1];
+this.y_t2[this.N - 2] = this.y_t1[this.N - 2];
+this.y_t2[this.N - 1] = this.y_t1[this.N - 1];
+for (let i = 2; i < this.N - 2; i++) {
+this.y_t2[i] = update(i, this.y_t0, this.y_t1, this.c, this.gam, this.l, this.dx, this.dt);
+if (draw) drawString(this, i);
+}
+this.y_t0 = [...this.y_t1];
+this.y_t1 = [...this.y_t2];
+}
+}
+
+const canvas = document.getElementById("cw");
+const context = canvas.getContext("2d");
+
+function setSize() {
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+}
+setSize();
+window.addEventListener("resize", setSize);
+
+function strng2cnv_coords(x_str, y_str) {
+return {
+x_cnv: canvas.width * x_str,
+y_cnv: canvas.height / 2 + y_str * canvas.width * 0.6,
+};
+}
+
+function drawString(s, i) {
+context.beginPath();
+context.lineWidth = 3;
+context.strokeStyle = "rgba(255, 255, 255, 0.85)";
+const p0 = strng2cnv_coords(s.x[i - 1], s.y_t2[i - 1]);
+const p1 = strng2cnv_coords(s.x[i], s.y_t2[i]);
+context.moveTo(p0.x_cnv, p0.y_cnv);
+context.lineTo(p1.x_cnv, p1.y_cnv);
+context.stroke();
+}
+
+function cnv2strng_coords(x_cnv, y_cnv) {
+return {
+x_str: clamp(x_cnv / canvas.width, 0, 1),
+y_str: (y_cnv - canvas.height / 2) / (canvas.width * 0.6),
+};
+}
+
+function dragString(s) {
+let { x_str, y_str } = cnv2strng_coords(mouseX, mouseY);
+const idx = Math.round(s.N * x_str);
+if (MODE === "DRAG_CENTER") {
+if (idx >= 0 && idx < s.N) s.y_t1[idx] = y_str;
+}
+}
+
+window.addEventListener("mousemove", (e) => {
+mouseX = e.clientX;
+mouseY = e.clientY;
+});
+window.addEventListener("mousedown", (e) => {
+isDragging = true;
+});
+window.addEventListener("mouseup", (e) => {
+isDragging = false;
+});
+window.addEventListener("keydown", (e) => {
+if (e.code === "Space") {
+paused = !paused;
+pauseBtn.textContent = paused ? "Resume" : "Pause";
+e.preventDefault();
+}
+});
+
+const cSlider = document.getElementById("cSlider");
+const gamSlider = document.getElementById("gamSlider");
+const lSlider = document.getElementById("lSlider");
+const pauseBtn = document.getElementById("pauseBtn");
+const resetBtn = document.getElementById("resetBtn");
+const pluckMode = document.getElementById("pluckMode");
+const amplitudeLabel = document.getElementById("amplitude");
+const cVal = document.getElementById("cVal");
+const gamVal = document.getElementById("gamVal");
+const lVal = document.getElementById("lVal");
+
+let s = new StringWave(200);
+
+function updateAmplitude() {
+amplitudeLabel.textContent = "Amplitude: " + Math.max(...s.y_t1.map(Math.abs)).toFixed(4);
+}
+
+function applyPluck(mode) {
+const N = s.N;
+s.y_t1.fill(0);
+if (mode === "center") {
+s.y_t1[Math.floor(N / 2)] = 0.12;
+} else if (mode === "sinwave") {
+for (let i = 0; i < N; i++) s.y_t1[i] = 0.12 * Math.sin(2 * Math.PI * i / (N - 1));
+} else if (mode === "fundamental") {
+for (let i = 0; i < N; i++) s.y_t1[i] = 0.12 * Math.sin(Math.PI * i / (N - 1));
+} else if (mode === "secondH") {
+for (let i = 0; i < N; i++) s.y_t1[i] = 0.12 * Math.sin(2 * Math.PI * i / (N - 1));
+} else if (mode === "thirdH") {
+for (let i = 0; i < N; i++) s.y_t1[i] = 0.12 * Math.sin(3 * Math.PI * i / (N - 1));
+}
+s.y_t0 = [...s.y_t1];
+s.y_t2 = [...s.y_t1];
+}
+
+cSlider.oninput = () => {
+s.c = clamp(+cSlider.value, 0.003, 0.018);
+cVal.textContent = s.c.toFixed(4);
+};
+gamSlider.oninput = () => {
+s.gam = clamp(+gamSlider.value, 0, 400);
+gamVal.textContent = s.gam.toFixed(0);
+};
+lSlider.oninput = () => {
+s.l = clamp(+lSlider.value, 0, 0.005);
+lVal.textContent = s.l.toFixed(4);
+};
+pauseBtn.onclick = () => {
+paused = !paused;
+pauseBtn.textContent = paused ? "Resume" : "Pause";
+};
+resetBtn.onclick = () => {
+s.y_t0.fill(0);
+s.y_t1.fill(0);
+s.y_t2.fill(0);
+applyPluck(pluckMode.value);
+};
+pluckMode.onchange = () => {
+applyPluck(pluckMode.value);
+};
+
+applyPluck(pluckMode.value);
+
+function anim() {
+requestAnimationFrame(anim);
+context.clearRect(0, 0, canvas.width, canvas.height);
+
+if (!paused) {
+for (let i = 0; i < 5; i++) {
+s.move(i === 4);
+if (isDragging) dragString(s);
+}
+}
+updateAmplitude();
+}
+
+anim();</script> </body>  
+</html>
